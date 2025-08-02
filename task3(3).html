@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>API Fetch Demo: Weather & Jokes</title>
+  <style>
+    :root{
+      --bg:#f6f7fb; --surface:#fff; --text:#222; --muted:#666;
+      --primary:#4f46e5; --success:#16a34a; --danger:#dc2626; --border:#e5e7eb;
+      --radius:12px;
+    }
+    *,*::before,*::after{ box-sizing:border-box; }
+    body{
+      margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+    }
+    main{
+      max-width:1000px; margin:40px auto; padding:1rem;
+    }
+    h1{ text-align:center; margin-bottom:1.5rem; }
+    .grid{
+      display:grid; gap:1rem; grid-template-columns:repeat(2,1fr);
+    }
+    @media (max-width:768px){
+      .grid{ grid-template-columns:1fr; }
+    }
+    .card{
+      background:var(--surface); border:1px solid var(--border);
+      border-radius:var(--radius); padding:1rem 1.25rem; box-shadow:0 2px 12px rgba(0,0,0,.04);
+    }
+    .card h2{ margin:0 0 .75rem 0; }
+    .field{
+      display:flex; gap:.5rem; align-items:center; margin:.75rem 0 1rem;
+    }
+    .field input{
+      flex:1; padding:.6rem .75rem; border:1px solid var(--border); border-radius:8px; font-size:1rem;
+    }
+    button{
+      border:1px solid var(--border); background:var(--primary); color:#fff;
+      padding:.6rem 1rem; border-radius:8px; cursor:pointer; transition:.15s;
+    }
+    button.secondary{
+      background:var(--surface); color:var(--text);
+    }
+    button:disabled{
+      opacity:.5; cursor:not-allowed;
+    }
+    .loading{
+      color:var(--muted); font-style:italic; margin:.5rem 0;
+    }
+    .error{
+      color:var(--danger); margin:.5rem 0;
+    }
+    .weather-result{
+      margin-top:.75rem; text-align:left; line-height:1.6;
+    }
+    .joke-setup{
+      font-weight:600; margin-bottom:.25rem;
+    }
+    .timestamp{
+      color:var(--muted); font-size:.875rem; margin-top:.5rem;
+    }
+    details{
+      margin-top:.75rem;
+    }
+    code{
+      background:#f1f1f1; padding:.1rem .3rem; border-radius:4px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Fetch Data from Public APIs (Weather + Jokes)</h1>
+
+    <div class="grid">
+      <!-- WEATHER CARD -->
+      <section class="card" id="weatherCard">
+        <h2>Weather (Open‑Meteo)</h2>
+        <p>Type a city and get its <strong>real-time current weather</strong> using Open‑Meteo’s free APIs.</p>
+
+        <form id="weatherForm" class="field" autocomplete="off">
+          <input type="text" id="cityInput" placeholder="Enter a city (e.g. Delhi, Mumbai, London)" required />
+          <button type="submit">Get Weather</button>
+        </form>
+
+        <div id="weatherLoading" class="loading" hidden>Loading weather…</div>
+        <div id="weatherError" class="error" hidden></div>
+
+        <div id="weatherResult" class="weather-result"></div>
+
+        <details>
+          <summary>How it works (APIs)</summary>
+          <p>
+            1) <code>https://geocoding-api.open-meteo.com/v1/search?name={CITY}&count=1</code><br/>
+            2) <code>https://api.open-meteo.com/v1/forecast?latitude=...&longitude=...&current_weather=true</code>
+          </p>
+        </details>
+      </section>
+
+      <!-- JOKE CARD -->
+      <section class="card" id="jokeCard">
+        <h2>Random Joke (Official Joke API)</h2>
+        <p>Click the button to fetch a random programming joke.</p>
+
+        <button id="jokeBtn" class="secondary">Get Random Joke</button>
+
+        <div id="jokeLoading" class="loading" hidden>Fetching joke…</div>
+        <div id="jokeError" class="error" hidden></div>
+
+        <div id="jokeOutput" style="margin-top:.75rem; text-align:left;">
+          <!-- Joke will appear here -->
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    // =========================
+    // WEATHER (Open-Meteo APIs)
+    // =========================
+    const weatherForm = document.getElementById('weatherForm');
+    const cityInput = document.getElementById('cityInput');
+    const weatherLoading = document.getElementById('weatherLoading');
+    const weatherError = document.getElementById('weatherError');
+    const weatherResult = document.getElementById('weatherResult');
+
+    weatherForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const city = cityInput.value.trim();
+      if (!city) return;
+
+      setWeatherState({ loading: true, error: '', result: '' });
+
+      try {
+        // 1) Geocode to get lat/long
+        const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1`;
+        const geoRes = await fetch(geoUrl);
+        if (!geoRes.ok) throw new Error('Failed to geocode the city');
+        const geoData = await geoRes.json();
+
+        if (!geoData.results || geoData.results.length === 0) {
+          throw new Error('City not found. Try a different name.');
+        }
+
+        const { latitude, longitude, name, country } = geoData.results[0];
+
+        // 2) Fetch current weather
+        const weatherUrl =
+          `https://api.open-meteo.com/v1/forecast` +
+          `?latitude=${latitude}&longitude=${longitude}` +
+          `&current_weather=true`;
+        const wRes = await fetch(weatherUrl);
+        if (!wRes.ok) throw new Error('Failed to fetch weather');
+        const wData = await wRes.json();
+
+        const current = wData.current_weather;
+        if (!current) throw new Error('No current weather data');
+
+        const readable = weatherCodeToText(current.weathercode);
+
+        const html = `
+          <h3>${name}${country ? ', ' + country : ''}</h3>
+          <ul>
+            <li><strong>Temperature:</strong> ${current.temperature} °C</li>
+            <li><strong>Wind Speed:</strong> ${current.windspeed} km/h</li>
+            <li><strong>Weather:</strong> ${readable} (code: ${current.weathercode})</li>
+            <li><strong>Time:</strong> ${current.time}</li>
+          </ul>
+          <div class="timestamp">Last updated: ${new Date().toLocaleString()}</div>
+        `;
+
+        setWeatherState({ loading: false, error: '', result: html });
+      } catch (err) {
+        setWeatherState({ loading: false, error: err.message || 'Something went wrong.', result: '' });
+      }
+    });
+
+    function setWeatherState({ loading, error, result }) {
+      weatherLoading.hidden = !loading;
+      weatherError.hidden = !error;
+      weatherError.textContent = error || '';
+      weatherResult.innerHTML = result || '';
+    }
+
+    function weatherCodeToText(code) {
+      // Simplified mapping from Open‑Meteo docs
+      const map = {
+        0: "Clear sky",
+        1: "Mainly clear",
+        2: "Partly cloudy",
+        3: "Overcast",
+        45: "Fog",
+        48: "Depositing rime fog",
+        51: "Light drizzle",
+        53: "Moderate drizzle",
+        55: "Dense drizzle",
+        56: "Freezing drizzle (light)",
+        57: "Freezing drizzle (dense)",
+        61: "Slight rain",
+        63: "Moderate rain",
+        65: "Heavy rain",
+        66: "Light freezing rain",
+        67: "Heavy freezing rain",
+        71: "Slight snow fall",
+        73: "Moderate snow fall",
+        75: "Heavy snow fall",
+        77: "Snow grains",
+        80: "Slight rain showers",
+        81: "Moderate rain showers",
+        82: "Violent rain showers",
+        85: "Slight snow showers",
+        86: "Heavy snow showers",
+        95: "Thunderstorm",
+        96: "Thunderstorm with slight hail",
+        99: "Thunderstorm with heavy hail"
+      };
+      return map[code] ?? "Unknown";
+    }
+
+    // =========================
+    // JOKES (Official Joke API)
+    // =========================
+    const jokeBtn = document.getElementById('jokeBtn');
+    const jokeLoading = document.getElementById('jokeLoading');
+    const jokeError = document.getElementById('jokeError');
+    const jokeOutput = document.getElementById('jokeOutput');
+
+    jokeBtn.addEventListener('click', async () => {
+      setJokeState({ loading: true, error: '', output: '' });
+      try {
+        const res = await fetch('https://official-joke-api.appspot.com/jokes/programming/random');
+        if (!res.ok) throw new Error('Failed to fetch joke');
+        const data = await res.json();
+        // It returns an array with one joke
+        const joke = data[0];
+        const html = `
+          <div class="joke-setup">${escapeHTML(joke.setup)}</div>
+          <div class="joke-punchline">${escapeHTML(joke.punchline)}</div>
+          <div class="timestamp">Fetched at: ${new Date().toLocaleTimeString()}</div>
+        `;
+        setJokeState({ loading: false, error: '', output: html });
+      } catch (err) {
+        setJokeState({ loading: false, error: err.message || 'Something went wrong.', output: '' });
+      }
+    });
+
+    function setJokeState({ loading, error, output }) {
+      jokeLoading.hidden = !loading;
+      jokeError.hidden = !error;
+      jokeError.textContent = error || '';
+      jokeOutput.innerHTML = output || '';
+    }
+
+    function escapeHTML(str){
+      return String(str)
+        .replace(/&/g,'&amp;')
+        .replace(/</g,'&lt;')
+        .replace(/>/g,'&gt;');
+    }
+  </script>
+</body>
+</html>

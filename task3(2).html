@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Interactive JavaScript Quiz</title>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --surface: #fff;
+      --text: #222;
+      --muted: #666;
+      --primary: #4f46e5;
+      --success: #16a34a;
+      --danger: #dc2626;
+      --border: #e5e7eb;
+      --radius: 12px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.5;
+    }
+
+    .quiz-app {
+      max-width: 720px;
+      margin: 40px auto;
+      padding: 1.25rem;
+    }
+
+    .quiz-header {
+      text-align: center;
+      margin-bottom: 1.5rem;
+    }
+
+    #progress {
+      color: var(--muted);
+      margin-top: 0.25rem;
+    }
+
+    .quiz {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.25rem;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.04);
+      min-height: 250px;
+    }
+
+    .question {
+      font-size: 1.25rem;
+      margin-bottom: 1rem;
+      text-align: left;
+    }
+
+    .options {
+      display: grid;
+      gap: 0.75rem;
+    }
+
+    .option {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.5rem;
+      padding: 0.75rem 0.9rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      text-align: left;
+    }
+
+    .option:hover {
+      border-color: var(--primary);
+      background: rgba(79,70,229,0.04);
+    }
+
+    .option input {
+      margin-top: 0.2rem;
+    }
+
+    .controls {
+      display: flex;
+      gap: 0.5rem;
+      justify-content: flex-end;
+      margin-top: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 0.6rem 1rem;
+      cursor: pointer;
+      border-radius: 8px;
+      transition: all 0.15s;
+    }
+
+    .btn[disabled] {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn.primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
+    .btn.success {
+      background: var(--success);
+      color: #fff;
+      border-color: var(--success);
+    }
+
+    .btn.danger {
+      background: var(--danger);
+      color: #fff;
+      border-color: var(--danger);
+    }
+
+    .results {
+      text-align: center;
+    }
+
+    .results h2 {
+      margin: 0 0 0.5rem 0;
+      font-size: 1.75rem;
+    }
+
+    details {
+      text-align: left;
+      margin-top: 1rem;
+    }
+
+    @media (max-width: 600px) {
+      .quiz-app {
+        margin: 20px auto;
+        padding: 0.75rem;
+      }
+      .controls {
+        justify-content: center;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="quiz-app">
+    <header class="quiz-header">
+      <h1>JavaScript Quiz</h1>
+      <p id="progress" aria-live="polite"></p>
+    </header>
+
+    <section id="quiz" class="quiz" aria-live="polite"></section>
+
+    <div class="controls">
+      <button id="prevBtn" class="btn" type="button">Previous</button>
+      <button id="nextBtn" class="btn primary" type="button" disabled>Next</button>
+      <button id="submitBtn" class="btn success" type="button" hidden>Submit</button>
+      <button id="restartBtn" class="btn danger" type="button" hidden>Restart</button>
+    </div>
+  </main>
+
+  <script>
+    "use strict";
+
+    // =========================
+    // Quiz Data
+    // =========================
+    const questions = [
+      {
+        question: "Which HTML tag is used to include JavaScript code?",
+        options: ["<script>", "<javascript>", "<js>", "<code>"],
+        answerIndex: 0
+      },
+      {
+        question: "Which of the following is NOT a primitive type in JavaScript?",
+        options: ["string", "boolean", "object", "number"],
+        answerIndex: 2
+      },
+      {
+        question: "What does the 'const' keyword do?",
+        options: [
+          "Declares a block-scoped variable that can be reassigned",
+          "Declares a function-scoped variable",
+          "Declares a block-scoped variable that cannot be reassigned",
+          "Declares a variable with global scope"
+        ],
+        answerIndex: 2
+      },
+      {
+        question: "Which method converts a JSON string into a JavaScript object?",
+        options: [
+          "JSON.stringify()",
+          "JSON.parse()",
+          "JSON.toObject()",
+          "Object.fromJSON()"
+        ],
+        answerIndex: 1
+      },
+      {
+        question: "Array.prototype.map() returns:",
+        options: [
+          "A new array with the results of calling a function on every element",
+          "The first element that matches the condition",
+          "A boolean indicating if every element matches the condition",
+          "The sum of all elements"
+        ],
+        answerIndex: 0
+      }
+    ];
+
+    // =========================
+    // State
+    // =========================
+    let currentIndex = 0;
+    const userAnswers = new Array(questions.length).fill(null);
+
+    // =========================
+    // Elements
+    // =========================
+    const quizEl = document.getElementById("quiz");
+    const progressEl = document.getElementById("progress");
+    const prevBtn = document.getElementById("prevBtn");
+    const nextBtn = document.getElementById("nextBtn");
+    const submitBtn = document.getElementById("submitBtn");
+    const restartBtn = document.getElementById("restartBtn");
+
+    // =========================
+    // Init
+    // =========================
+    renderQuestion();
+    updateProgress();
+    updateControls();
+
+    // One delegated listener for answer changes (survives re-renders)
+    quizEl.addEventListener("change", (e) => {
+      if (e.target && e.target.name === "option") {
+        userAnswers[currentIndex] = Number(e.target.value);
+        updateControls();
+      }
+    });
+
+    // Buttons
+    prevBtn.addEventListener("click", handlePrev);
+    nextBtn.addEventListener("click", handleNext);
+    submitBtn.addEventListener("click", handleSubmit);
+    restartBtn.addEventListener("click", handleRestart);
+
+    // =========================
+    // Functions
+    // =========================
+    function renderQuestion() {
+      const { question, options } = questions[currentIndex];
+
+      const optionsHTML = options.map((opt, i) => {
+        const id = `q${currentIndex}_opt${i}`;
+        const checked = userAnswers[currentIndex] === i ? "checked" : "";
+        return `
+          <label for="${id}" class="option">
+            <input type="radio" name="option" id="${id}" value="${i}" ${checked} />
+            <span>${escapeHTML(opt)}</span>
+          </label>
+        `;
+      }).join("");
+
+      quizEl.innerHTML = `
+        <h2 class="question">${escapeHTML(question)}</h2>
+        <form class="options" id="optionsForm">
+          ${optionsHTML}
+        </form>
+      `;
+    }
+
+    function handlePrev() {
+      if (currentIndex === 0) return;
+      currentIndex--;
+      renderQuestion();
+      updateProgress();
+      updateControls();
+    }
+
+    function handleNext() {
+      if (currentIndex >= questions.length - 1) return;
+      if (userAnswers[currentIndex] === null) return; // safety
+      currentIndex++;
+      renderQuestion();
+      updateProgress();
+      updateControls();
+    }
+
+    function handleSubmit() {
+      const score = userAnswers.reduce((acc, ans, i) =>
+        ans === questions[i].answerIndex ? acc + 1 : acc, 0);
+
+      const resultsHTML = questions.map((q, i) => {
+        const user = userAnswers[i];
+        const isCorrect = user === q.answerIndex;
+        const userAnswer = user !== null ? escapeHTML(q.options[user]) : "<em>Not answered</em>";
+        const correctAnswer = escapeHTML(q.options[q.answerIndex]);
+        const color = isCorrect ? 'var(--success)' : 'var(--danger)';
+        return `
+          <li style="text-align:left; margin:.5rem 0;">
+            <strong>${escapeHTML(q.question)}</strong><br/>
+            Your answer: ${userAnswer}<br/>
+            Correct answer: <span style="color:${color};">${correctAnswer}</span>
+          </li>
+        `;
+      }).join("");
+
+      quizEl.innerHTML = `
+        <div class="results">
+          <h2>Your Score: ${score}/${questions.length}</h2>
+          <p>${getMessage(score, questions.length)}</p>
+          <details>
+            <summary>Review your answers</summary>
+            <ol>${resultsHTML}</ol>
+          </details>
+        </div>
+      `;
+
+      prevBtn.hidden = true;
+      nextBtn.hidden = true;
+      submitBtn.hidden = true;
+      restartBtn.hidden = false;
+      progressEl.textContent = "Quiz Completed";
+    }
+
+    function handleRestart() {
+      currentIndex = 0;
+      userAnswers.fill(null);
+      prevBtn.hidden = false;
+      nextBtn.hidden = false;
+      restartBtn.hidden = true;
+      renderQuestion();
+      updateProgress();
+      updateControls();
+    }
+
+    function updateControls() {
+      prevBtn.disabled = currentIndex === 0;
+
+      const answered = userAnswers[currentIndex] !== null;
+
+      if (currentIndex < questions.length - 1) {
+        nextBtn.hidden = false;
+        submitBtn.hidden = true;
+        nextBtn.disabled = !answered;
+      } else {
+        nextBtn.hidden = true;
+        submitBtn.hidden = false;
+        submitBtn.disabled = !answered;
+      }
+    }
+
+    function updateProgress() {
+      progressEl.textContent = `Question ${currentIndex + 1} of ${questions.length}`;
+    }
+
+    function getMessage(score, total) {
+      const pct = (score / total) * 100;
+      if (pct === 100) return "Perfect! 🚀";
+      if (pct >= 80) return "Great job! 🎉";
+      if (pct >= 50) return "Not bad! Keep practicing. 💪";
+      return "Keep learning — you got this! 📚";
+    }
+
+    function escapeHTML(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+  </script>
+</body>
+</html>
